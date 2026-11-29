@@ -10,6 +10,7 @@ import { BookView } from '@/components/book-view'
 import { MyLibraryPanel, type VedoyLibraryItem } from '@/components/my-library-panel'
 import { createBookFromTemplate, type BookTemplateId, type Note } from '@/lib/notebook'
 import { getLocalScene, saveLocalScene } from '@/lib/local-scene-store'
+import { makeWorkspaceBackup, MAX_WORKSPACE_BACKUP_BYTES, mergeWorkspaceNotes, parseWorkspaceBackup } from '@/lib/workspace-backup'
 import { AlertTriangle, ArrowRight, BookOpen, Brush, ChevronDown, ChevronRight, Circle, Clipboard, Diamond, Download, Eraser, ExternalLink, FileDown, FilePlus2, FileText, FileType2, FileUp, FolderPlus, Frame, Hand, HelpCircle, Image as ImageIcon, LibraryBig, List, ListOrdered, LogIn, LogOut, Menu, Minus, Moon, MousePointer2, NotebookTabs, Pencil, Presentation, Redo2, Save, Square, Star, StickyNote, Sun, Table2, Trash2, Type, Undo2 } from 'lucide-react'
 
 const CanvasEditor = dynamic(() => import('@/components/canvas-editor').then((module) => module.CanvasEditor), {
@@ -205,9 +206,11 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
   const editorApi = useRef<ExcalidrawImperativeAPI | null>(null)
   const notesRef = useRef(notes)
   const activeNoteRef = useRef(activeNote)
+  const activeNoteStorageOwner = useRef('anonymous')
   const skipNextBookSave = useRef(false)
   const sceneInput = useRef<HTMLInputElement | null>(null)
   const libraryInput = useRef<HTMLInputElement | null>(null)
+  const backupInput = useRef<HTMLInputElement | null>(null)
 
   const notify = (message: string) => {
     setToast(message)
@@ -414,7 +417,19 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
 
   useEffect(() => {
     activeNoteRef.current = activeNote
-  }, [activeNote])
+    const owner = user?.id ?? 'anonymous'
+    if (owner !== activeNoteStorageOwner.current) {
+      activeNoteStorageOwner.current = owner
+      try {
+        const savedActiveNote = window.localStorage.getItem(`vedoy-canvas-active-note-v1-${owner}`)
+        if (savedActiveNote) setActiveNote(savedActiveNote)
+      } catch { /* The canvas still opens if browser storage is unavailable. */ }
+      return
+    }
+    try {
+      window.localStorage.setItem(`vedoy-canvas-active-note-v1-${owner}`, activeNote)
+    } catch { /* Active page recovery is best-effort. */ }
+  }, [activeNote, user?.id])
 
   useEffect(() => {
     notesRef.current = notes
@@ -853,6 +868,60 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
     downloadBlob(new Blob([serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'local')], { type: 'application/json' }), 'vedoy-canvas.excalidraw')
   }
 
+  const exportWorkspaceBackup = async () => {
+    const api = editorApi.current
+    if (!api) { notify('Canvas er ikke klart ennå'); return }
+    try {
+      const { serializeAsJSON } = await import('@excalidraw/excalidraw')
+      const activeSnapshot = JSON.parse(serializeAsJSON(api.getSceneElements(), api.getAppState(), api.getFiles(), 'database')) as CanvasSnapshot
+      const backup = makeWorkspaceBackup(notesRef.current, activeNoteRef.current, activeSnapshot)
+      const date = new Date().toISOString().slice(0, 10)
+      downloadBlob(new Blob([JSON.stringify(backup)], { type: 'application/json;charset=utf-8' }), `vedoy-canvas-arbeidsomrade-${date}.vedoycanvas.json`)
+      notify('Hele arbeidsområdet er eksportert')
+    } catch { notify('Sikkerhetskopien kunne ikke opprettes') }
+  }
+
+  const importWorkspaceBackup = async (file?: File) => {
+    if (!file) return
+    try {
+      if (file.size > MAX_WORKSPACE_BACKUP_BYTES) throw new Error('Filen er større enn 250 MB.')
+      const backup = parseWorkspaceBackup(await file.text())
+      if (!window.confirm(`Sikkerhetskopien inneholder ${backup.notes.length} elementer på toppnivå. Den blir lagt til i arbeidsområdet ditt uten å erstatte eksisterende bøker. Fortsette?`)) return
+      const merged = mergeWorkspaceNotes(notesRef.current, backup.notes)
+      const importedActiveId = merged.idMap.get(backup.activeNoteId) ?? backup.activeNoteId
+      notesRef.current = merged.notes
+      activeNoteRef.current = importedActiveId
+      window.localStorage.setItem(`vedoy-canvas-active-note-v1-${user?.id ?? 'anonymous'}`, importedActiveId)
+      setNotes(merged.notes)
+      setActiveNote(importedActiveId)
+      const api = editorApi.current
+      if (api) {
+        api.updateScene({ elements: backup.activeSnapshot.elements, appState: { ...api.getAppState(), ...backup.activeSnapshot.appState } })
+        api.addFiles(Object.values(backup.activeSnapshot.files))
+      }
+      await saveLocalScene(user?.id ?? 'anonymous', backup.activeSnapshot)
+      notify(user ? 'Arbeidsområdet er slått sammen og lagres på kontoen' : 'Arbeidsområdet er gjenopprettet på denne enheten')
+    } catch (error) {
+      notify(error instanceof Error ? error.message : 'Sikkerhetskopien kunne ikke åpnes')
+    }
+  }
+
+  const transferGuestWorkspace = async () => {
+    if (!user) return
+    try {
+      const raw = window.localStorage.getItem('vedoy-canvas-notes-v1-anonymous')
+      const guestNotes: Note[] = raw ? JSON.parse(raw) : []
+      if (!Array.isArray(guestNotes) || guestNotes.length === 0) { notify('Fant ingen gjestearbeidsområde på denne enheten'); return }
+      const guestSnapshot = await getLocalScene('anonymous')
+      const extraSceneNote: Note[] = guestSnapshot ? [{ id: `guest-scene-${Date.now()}`, title: 'Gjestens siste tavle', kind: 'file', snapshot: guestSnapshot }] : []
+      const transfer = mergeWorkspaceNotes(notesRef.current, [...guestNotes, ...extraSceneNote])
+      if (!window.confirm(`Legge til ${guestNotes.length} gjestedataelementer på kontoen? Eksisterende kontoarbeid beholdes.`)) return
+      notesRef.current = transfer.notes
+      setNotes(transfer.notes)
+      notify('Gjestearbeidet er lagt til; det synkroniseres til kontoen')
+    } catch { notify('Gjestearbeidet kunne ikke overføres') }
+  }
+
   const openSceneFile = async (file?: File) => {
     const api = editorApi.current
     if (!api || !file) return
@@ -910,6 +979,9 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
   }
 
   const fileActions: Array<{ icon: typeof MousePointer2; label: string; action: () => void }> = [
+    { icon: Save, label: 'Sikkerhetskopier hele arbeidsområdet', action: () => void exportWorkspaceBackup() },
+    { icon: FileUp, label: 'Gjenopprett / slå sammen sikkerhetskopi', action: () => backupInput.current?.click() },
+    ...(!guest && user ? [{ icon: BookOpen, label: 'Overfør gjestearbeid fra denne enheten', action: () => void transferGuestWorkspace() }] : []),
     { icon: FileUp, label: 'Åpne canvas', action: () => sceneInput.current?.click() },
     { icon: Save, label: 'Lagre .excalidraw', action: () => void saveSceneFile() },
     { icon: FileDown, label: 'Eksporter SVG', action: () => void exportCanvas('svg') },
@@ -981,6 +1053,7 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
 
     <input ref={sceneInput} type="file" className="hidden" accept=".excalidraw,application/json" onChange={(event) => { void openSceneFile(event.target.files?.[0]); event.target.value = '' }} />
     <input ref={libraryInput} type="file" className="hidden" accept=".excalidrawlib,application/json" onChange={(event) => { void importLibrary(event.target.files?.[0]); event.target.value = '' }} />
+    <input ref={backupInput} type="file" className="hidden" accept=".vedoycanvas.json,application/json" onChange={(event) => { void importWorkspaceBackup(event.target.files?.[0]); event.target.value = '' }} />
 
     {actionsOpen && <div className="absolute right-4 top-[4.75rem] z-30 max-h-[calc(100vh-6rem)] w-64 overflow-y-auto rounded-xl border border-border/70 bg-card/95 p-2 shadow-lg backdrop-blur-md sm:right-6">
       <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-[0.18em] text-muted-foreground">Fil</div>
@@ -1019,4 +1092,5 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
     {helpOpen && <div className="absolute inset-0 z-50 flex items-center justify-center bg-background/70 p-4 backdrop-blur-sm" onClick={() => setHelpOpen(false)}><section className="w-full max-w-lg rounded-2xl border border-border bg-card p-5 shadow-2xl" onClick={(event) => event.stopPropagation()}><div className="flex items-center justify-between"><h2 className="text-lg font-semibold">Snarveier og hjelp</h2><button onClick={() => setHelpOpen(false)} className="rounded-lg px-3 py-1 text-sm hover:bg-muted">Lukk</button></div><div className="mt-4 grid gap-2 text-sm text-muted-foreground sm:grid-cols-2"><p><kbd>1</kbd> Velg</p><p><kbd>H</kbd> Flytt</p><p><kbd>R</kbd> Rektangel</p><p><kbd>O</kbd> Sirkel</p><p><kbd>A</kbd> Pil</p><p><kbd>P</kbd> Tegn</p><p><kbd>T</kbd> Tekst</p><p><kbd>Ctrl/Cmd + Z</kbd> Angre</p><p><kbd>Ctrl/Cmd + G</kbd> Grupper</p><p><kbd>Ctrl/Cmd + Shift + G</kbd> Løs opp</p></div><p className="mt-4 text-xs leading-5 text-muted-foreground">Høyreklikk på valgte elementer for lagrekkefølge, gruppering, justering, duplisering og å legge utvalget i biblioteket.</p></section></div>}
   </main>
 }
+
 
