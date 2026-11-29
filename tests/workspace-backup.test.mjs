@@ -4,6 +4,7 @@ import {
   makeWorkspaceBackup,
   mergeWorkspaceNotes,
   parseWorkspaceBackup,
+  remapWorkspaceSnapshot,
 } from '../lib/workspace-backup.ts'
 
 const snapshot = (text) => ({
@@ -34,6 +35,9 @@ test('import merges without replacing existing notes and remaps collisions and i
   assert.notEqual(restoredPage.id, 'page-1')
   assert.ok(restoredPage.contentHtml.includes(`data-canvas-embed="${restoredPage.id}"`))
   assert.equal(restoredPage.snapshot.elements[0].customData.vedoyBookId, restoredBook.id)
+  const activeCanvas = remapWorkspaceSnapshot(snapshot('active'), result.idMap)
+  assert.equal(activeCanvas.elements[0].customData.vedoyBookId, restoredBook.id)
+  assert.equal(activeCanvas.files.image1.dataURL, 'data:image/png;base64,aGVsbG8=')
   assert.equal(imported[0].id, 'book-1', 'source data remains unchanged')
 })
 

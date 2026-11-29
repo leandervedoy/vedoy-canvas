@@ -10,7 +10,7 @@ import { BookView } from '@/components/book-view'
 import { MyLibraryPanel, type VedoyLibraryItem } from '@/components/my-library-panel'
 import { createBookFromTemplate, type BookTemplateId, type Note } from '@/lib/notebook'
 import { getLocalScene, saveLocalScene } from '@/lib/local-scene-store'
-import { makeWorkspaceBackup, MAX_WORKSPACE_BACKUP_BYTES, mergeWorkspaceNotes, parseWorkspaceBackup } from '@/lib/workspace-backup'
+import { makeWorkspaceBackup, MAX_WORKSPACE_BACKUP_BYTES, mergeWorkspaceNotes, parseWorkspaceBackup, remapWorkspaceSnapshot } from '@/lib/workspace-backup'
 import { AlertTriangle, ArrowRight, BookOpen, Brush, ChevronDown, ChevronRight, Circle, Clipboard, Diamond, Download, Eraser, ExternalLink, FileDown, FilePlus2, FileText, FileType2, FileUp, FolderPlus, Frame, Hand, HelpCircle, Image as ImageIcon, LibraryBig, List, ListOrdered, LogIn, LogOut, Menu, Minus, Moon, MousePointer2, NotebookTabs, Pencil, Presentation, Redo2, Save, Square, Star, StickyNote, Sun, Table2, Trash2, Type, Undo2 } from 'lucide-react'
 
 const CanvasEditor = dynamic(() => import('@/components/canvas-editor').then((module) => module.CanvasEditor), {
@@ -889,6 +889,7 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
       if (!window.confirm(`Sikkerhetskopien inneholder ${backup.notes.length} elementer på toppnivå. Den blir lagt til i arbeidsområdet ditt uten å erstatte eksisterende bøker. Fortsette?`)) return
       const merged = mergeWorkspaceNotes(notesRef.current, backup.notes)
       const importedActiveId = merged.idMap.get(backup.activeNoteId) ?? backup.activeNoteId
+      const importedActiveSnapshot = remapWorkspaceSnapshot(backup.activeSnapshot, merged.idMap)
       notesRef.current = merged.notes
       activeNoteRef.current = importedActiveId
       window.localStorage.setItem(`vedoy-canvas-active-note-v1-${user?.id ?? 'anonymous'}`, importedActiveId)
@@ -896,10 +897,10 @@ export function CanvasWorkspace({ guest = false }: { guest?: boolean }) {
       setActiveNote(importedActiveId)
       const api = editorApi.current
       if (api) {
-        api.updateScene({ elements: backup.activeSnapshot.elements, appState: { ...api.getAppState(), ...backup.activeSnapshot.appState } })
-        api.addFiles(Object.values(backup.activeSnapshot.files))
+        api.updateScene({ elements: importedActiveSnapshot.elements, appState: { ...api.getAppState(), ...importedActiveSnapshot.appState } })
+        api.addFiles(Object.values(importedActiveSnapshot.files))
       }
-      await saveLocalScene(user?.id ?? 'anonymous', backup.activeSnapshot)
+      await saveLocalScene(user?.id ?? 'anonymous', importedActiveSnapshot)
       notify(user ? 'Arbeidsområdet er slått sammen og lagres på kontoen' : 'Arbeidsområdet er gjenopprettet på denne enheten')
     } catch (error) {
       notify(error instanceof Error ? error.message : 'Sikkerhetskopien kunne ikke åpnes')

@@ -78,6 +78,10 @@ function remapSnapshotReferences(snapshot: CanvasSnapshot, idMap: Map<string, st
   return cloned
 }
 
+export function remapWorkspaceSnapshot(snapshot: CanvasSnapshot, idMap: Map<string, string>): CanvasSnapshot {
+  return remapSnapshotReferences(snapshot, idMap)
+}
+
 function remapCanvasEmbedIds(html: string, idMap: Map<string, string>): string {
   return html.replace(/(data-canvas-embed\s*=\s*)(["'])([^"']+)\2/gi, (match, prefix: string, quote: string, id: string) => `${prefix}${quote}${idMap.get(id) ?? id}${quote}`)
 }
