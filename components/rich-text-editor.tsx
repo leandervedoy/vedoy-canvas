@@ -14,7 +14,7 @@ function sanitizeRichHtmlOnServer(html: string) {
   return withoutActiveContent.replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (tag, name: string) => {
     const tagName = name.toUpperCase()
     if (!allowedTags.has(tagName) || ['IMG', 'INPUT', 'IFRAME'].includes(tagName)) return ''
-    return tag.trimStart().startsWith('</') ? \`</\${name}>\` : \`<\${name}>\`
+    return tag.trimStart().startsWith('</') ? '</' + name + '>' : '<' + name + '>'
   })
 }
 
