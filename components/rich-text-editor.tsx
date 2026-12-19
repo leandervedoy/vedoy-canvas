@@ -8,13 +8,13 @@ const allowedAttributes = new Set(['allow', 'allowfullscreen', 'alt', 'checked',
 
 function sanitizeRichHtmlOnServer(html: string) {
   const withoutActiveContent = html
-    .replace(/<!--([\\s\\S]*?)-->/g, '')
-    .replace(/<(script|style|iframe|object|embed|svg|math|template)\\b[^>]*>[\\s\\S]*?<\\/\\1\\s*>/gi, '')
+    .replace(/<!--([\s\S]*?)-->/g, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
 
-  return withoutActiveContent.replace(/<\\/?([a-z][a-z0-9-]*)\\b[^>]*>/gi, (tag, name: string) => {
+  return withoutActiveContent.replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (tag, name: string) => {
     const tagName = name.toUpperCase()
     if (!allowedTags.has(tagName) || ['IMG', 'INPUT', 'IFRAME'].includes(tagName)) return ''
-    return tag.trimStart().startsWith('</') ? `</${name}>` : `<${name}>`
+    return tag.trimStart().startsWith('</') ? \`</\${name}>\` : \`<\${name}>\`
   })
 }
 
