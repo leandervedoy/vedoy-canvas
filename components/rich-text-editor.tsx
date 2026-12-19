@@ -6,8 +6,20 @@ import { Bold, CheckSquare, Code2, Heading1, Heading2, Heading3, ImagePlus, Ital
 const allowedTags = new Set(['A', 'BLOCKQUOTE', 'BR', 'DIV', 'EM', 'FIGCAPTION', 'FIGURE', 'FONT', 'H1', 'H2', 'H3', 'IFRAME', 'IMG', 'INPUT', 'LABEL', 'LI', 'MARK', 'OL', 'P', 'S', 'STRONG', 'TABLE', 'TBODY', 'TD', 'TH', 'THEAD', 'TR', 'U', 'UL'])
 const allowedAttributes = new Set(['allow', 'allowfullscreen', 'alt', 'checked', 'colspan', 'contenteditable', 'data-canvas-embed', 'data-task', 'face', 'frameborder', 'height', 'href', 'loading', 'rel', 'rowspan', 'sandbox', 'size', 'src', 'target', 'title', 'type', 'width'])
 
+function sanitizeRichHtmlOnServer(html: string) {
+  const withoutActiveContent = html
+    .replace(/<!--([\s\S]*?)-->/g, '')
+    .replace(/<(script|style|iframe|object|embed|svg|math|template)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, '')
+
+  return withoutActiveContent.replace(/<\/?([a-z][a-z0-9-]*)\b[^>]*>/gi, (tag, name: string) => {
+    const tagName = name.toUpperCase()
+    if (!allowedTags.has(tagName) || ['IMG', 'INPUT', 'IFRAME'].includes(tagName)) return ''
+    return tag.trimStart().startsWith('</') ? '</' + name + '>' : '<' + name + '>'
+  })
+}
+
 export function sanitizeRichHtml(html: string) {
-  if (typeof window === 'undefined') return html
+  if (typeof window === 'undefined') return sanitizeRichHtmlOnServer(html)
   const documentCopy = new DOMParser().parseFromString(`<div>${html}</div>`, 'text/html')
   const root = documentCopy.body.firstElementChild
   if (!root) return ''

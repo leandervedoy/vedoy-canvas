@@ -36,7 +36,11 @@ export default function AuthCallback() {
       sessionStorage.removeItem('vedoy_login_state')
       const returnTo = sessionStorage.getItem('vedoy_login_return_to') || '/'
       sessionStorage.removeItem('vedoy_login_return_to')
-      window.location.replace(returnTo.startsWith('/') ? returnTo : '/')
+      const returnUrl = new URL(returnTo, window.location.origin)
+      const safeReturnTo = returnTo.startsWith('/') && returnUrl.origin === window.location.origin
+        ? `${returnUrl.pathname}${returnUrl.search}${returnUrl.hash}`
+        : '/'
+      window.location.replace(safeReturnTo)
     }
     finish().catch((error) => setMessage(error instanceof Error ? error.message : 'Innloggingen feilet.'))
   }, [])
