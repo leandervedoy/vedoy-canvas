@@ -61,6 +61,24 @@ NEXT_PUBLIC_VEDOY_LOGIN_CLIENT_ID=
 Samarbeid synkroniserer hele boken og bruker «siste lagring vinner». Det er ikke tegn-for-tegn-samskriving med konfliktfletting. Bilder under 2 MB lagres som en del av bokdataene; større mediebibliotek bør senere flyttes til en privat Supabase Storage-bucket.
 
 
+## Vedoy Shield Web
+
+Canvas uses the [Studio web module](https://github.com/leandervedoy/Vedoy-Studio/blob/28290df249e2938e20cdedffadaee9a71e663df2/lib/vedoy-shield-headers.mjs).
+The unchanged module lives in `lib/vedoy-shield-headers.mjs`. The Canvas policy
+in `lib/canvas-shield.mjs` allows the public editor to open inside Studio.
+Login, auth, API, internal workspaces and Decision Engine routes deny framing,
+referrers and storage in HTTP caches. This covers browser and HTTP settings.
+Authentication, database access control and encryption remain separate.
+
+- Run `npm test` with Node 24 for the local policy, backup and calculator tests.
+- Run `node scripts/verify-shield.mjs https://canvas.vedoystudio.no` to check real HTTP responses.
+- `canvasShieldHeaders()` feeds Next.js. `canvasShieldRoutes()` supplies the two
+  Vercel project rules in order for deployments made outside Git. Keep Vercel's
+  domain-specific HSTS header. Check the staging URL before promoting new rules.
+- For a CDN rollback, restore the prior routing version or disable only the two
+  Canvas Shield rules and publish. Check the active deployment before merging
+  into `main` because a Git build can replace a separate CLI release.
+
 ## Platform direction
 
 Vedøy Infinite Canvas is designed as a standalone product that also plugs into the wider Vedøy developer platform.
